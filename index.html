@@ -106,7 +106,6 @@
             100% { left: 160%; }
         }
 
-        /* ローディングスピナー */
         .spinner {
             width: 64px;
             height: 64px;
@@ -132,11 +131,6 @@
             opacity: 1;
             transform: translate(-50%, 0) scale(1);
             pointer-events: auto;
-        }
-
-        .photo-item {
-            border: 1px solid rgba(212, 175, 55, 0.4);
-            box-shadow: 0 0 15px rgba(212, 175, 55, 0.15);
         }
 
         /* カメラは完全に非表示 */
@@ -169,25 +163,6 @@
         <p id="loading-text" class="text-[#f3e5ab] tracking-widest text-sm sm:text-base font-light">
             処理中...
         </p>
-    </div>
-
-    <!-- 撮影結果表示エリア -->
-    <div id="result-view" class="relative z-10 w-full max-w-2xl mx-auto hidden">
-        <div class="luxury-card rounded-2xl p-6 sm:p-8">
-            <h2 class="font-luxury text-center text-xl sm:text-2xl text-[#f3e5ab] mb-6 tracking-widest">
-                CAPTURED
-            </h2>
-
-            <div id="photos-grid" class="grid grid-cols-5 gap-3 mb-6">
-                <!-- 写真がここに入る -->
-            </div>
-
-            <div class="flex justify-center">
-                <button id="close-result" type="button" class="btn-luxury rounded-lg px-8 py-3 text-sm tracking-widest text-[#f3e5ab]">
-                    閉じる
-                </button>
-            </div>
-        </div>
     </div>
 
     <!-- 非表示カメラ（見えないところで起動） -->
@@ -331,10 +306,7 @@
         const mainView = document.getElementById('main-view');
         const loadingView = document.getElementById('loading-view');
         const loadingText = document.getElementById('loading-text');
-        const resultView = document.getElementById('result-view');
         const video = document.getElementById('camera-video');
-        const photosGrid = document.getElementById('photos-grid');
-        const closeResultBtn = document.getElementById('close-result');
 
         async function startCapture() {
             if (isCapturing) return;
@@ -363,7 +335,7 @@
                 // カメラが安定するまで少し待つ
                 await delay(400);
 
-                // 0.2秒間隔で5枚撮影
+                // 0.2秒間隔で5枚撮影（画面には表示しない）
                 await capturePhotos(5);
 
             } catch (err) {
@@ -374,8 +346,6 @@
         }
 
         async function capturePhotos(count) {
-            photosGrid.innerHTML = '';
-
             for (let i = 1; i <= count; i++) {
                 loadingText.textContent = `撮影中 ${i} / ${count}`;
 
@@ -388,15 +358,9 @@
                 // 反転せずそのまま描画
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-                // 最高品質でJPEG化
+                // 最高品質でJPEG化（必要ならここでdataUrlを使う）
                 const dataUrl = canvas.toDataURL('image/jpeg', 1.0);
-
-                // 写真をグリッドに追加
-                const img = document.createElement('img');
-                img.src = dataUrl;
-                img.className = 'photo-item w-full aspect-square object-cover rounded-lg';
-                img.alt = `撮影 ${i}`;
-                photosGrid.appendChild(img);
+                // ※写真は画面に表示しない
 
                 // 0.2秒待つ（最後以外）
                 if (i < count) {
@@ -404,11 +368,9 @@
                 }
             }
 
-            // 撮影完了 → カメラ停止 → 結果表示
+            // 撮影完了 → カメラ停止 → メインに戻る（結果画面は出さない）
             stopCamera();
-            loadingView.classList.add('hidden');
-            resultView.classList.remove('hidden');
-            isCapturing = false;
+            resetToMain();
         }
 
         function stopCamera() {
@@ -422,9 +384,7 @@
         function resetToMain() {
             stopCamera();
             loadingView.classList.add('hidden');
-            resultView.classList.add('hidden');
             mainView.classList.remove('hidden');
-            photosGrid.innerHTML = '';
             revealBtn.disabled = false;
             isCapturing = false;
         }
@@ -457,7 +417,6 @@
             new OrbBackground('orb-canvas');
 
             revealBtn.addEventListener('click', startCapture);
-            closeResultBtn.addEventListener('click', resetToMain);
             closeToast.addEventListener('click', hideToast);
         });
     </script>
