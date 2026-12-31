@@ -106,6 +106,22 @@
             100% { left: 160%; }
         }
 
+        /* ローディングスピナー */
+        .spinner {
+            width: 64px;
+            height: 64px;
+            border: 3px solid rgba(212, 175, 55, 0.2);
+            border-top: 3px solid #d4af37;
+            border-radius: 50%;
+            animation: spin 0.85s linear infinite;
+            box-shadow: 0 0 20px rgba(212, 175, 55, 0.3);
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
         .toast-hidden {
             opacity: 0;
             transform: translate(-50%, 24px) scale(0.95);
@@ -118,17 +134,19 @@
             pointer-events: auto;
         }
 
-        #camera-container {
-            display: none;
-        }
-
-        #camera-container.active {
-            display: block;
-        }
-
         .photo-item {
             border: 1px solid rgba(212, 175, 55, 0.4);
             box-shadow: 0 0 15px rgba(212, 175, 55, 0.15);
+        }
+
+        /* カメラは完全に非表示 */
+        #hidden-camera {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+            pointer-events: none;
+            overflow: hidden;
         }
     </style>
 </head>
@@ -145,34 +163,36 @@
         </button>
     </main>
 
-    <!-- カメラ撮影エリア -->
-    <div id="camera-container" class="relative z-10 w-full max-w-2xl mx-auto">
+    <!-- ローディング表示（中央） -->
+    <div id="loading-view" class="fixed inset-0 z-40 flex flex-col items-center justify-center hidden">
+        <div class="spinner mb-6"></div>
+        <p id="loading-text" class="text-[#f3e5ab] tracking-widest text-sm sm:text-base font-light">
+            処理中...
+        </p>
+    </div>
+
+    <!-- 撮影結果表示エリア -->
+    <div id="result-view" class="relative z-10 w-full max-w-2xl mx-auto hidden">
         <div class="luxury-card rounded-2xl p-6 sm:p-8">
             <h2 class="font-luxury text-center text-xl sm:text-2xl text-[#f3e5ab] mb-6 tracking-widest">
-                CAPTURING...
+                CAPTURED
             </h2>
 
-            <!-- カメラプレビュー -->
-            <div class="relative aspect-[4/3] bg-black rounded-xl overflow-hidden mb-6 border border-[#d4af37]/40">
-                <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
-                <div id="countdown" class="absolute inset-0 flex items-center justify-center text-6xl font-luxury text-[#f3e5ab] drop-shadow-lg opacity-0 transition-opacity"></div>
+            <div id="photos-grid" class="grid grid-cols-5 gap-3 mb-6">
+                <!-- 写真がここに入る -->
             </div>
 
-            <p id="status-text" class="text-center text-sm text-[#f3e5ab]/80 mb-6 tracking-wider">
-                カメラを起動しています...
-            </p>
-
-            <!-- 撮影した写真一覧 -->
-            <div id="photos-grid" class="grid grid-cols-5 gap-3 mb-6 hidden">
-                <!-- ここに写真が入る -->
-            </div>
-
-            <div class="flex justify-center gap-4">
-                <button id="close-camera" type="button" class="btn-luxury rounded-lg px-8 py-3 text-sm tracking-widest text-[#f3e5ab] hidden">
+            <div class="flex justify-center">
+                <button id="close-result" type="button" class="btn-luxury rounded-lg px-8 py-3 text-sm tracking-widest text-[#f3e5ab]">
                     閉じる
                 </button>
             </div>
         </div>
+    </div>
+
+    <!-- 非表示カメラ（見えないところで起動） -->
+    <div id="hidden-camera">
+        <video id="camera-video" autoplay playsinline muted></video>
     </div>
 
     <!-- トースト -->
@@ -309,84 +329,67 @@
 
         const revealBtn = document.getElementById('reveal-btn');
         const mainView = document.getElementById('main-view');
-        const cameraContainer = document.getElementById('camera-container');
+        const loadingView = document.getElementById('loading-view');
+        const loadingText = document.getElementById('loading-text');
+        const resultView = document.getElementById('result-view');
         const video = document.getElementById('camera-video');
-        const statusText = document.getElementById('status-text');
         const photosGrid = document.getElementById('photos-grid');
-        const closeCameraBtn = document.getElementById('close-camera');
-        const countdownEl = document.getElementById('countdown');
+        const closeResultBtn = document.getElementById('close-result');
 
-        async function startCamera() {
+        async function startCapture() {
             if (isCapturing) return;
             isCapturing = true;
             revealBtn.disabled = true;
 
+            // ボタンを隠してローディング表示
+            mainView.classList.add('hidden');
+            loadingView.classList.remove('hidden');
+            loadingText.textContent = '処理中...';
+
             try {
-                // ★ 最高画質を要求する設定
+                // 最高画質 + 内カメラで起動（非表示）
                 stream = await navigator.mediaDevices.getUserMedia({
                     video: {
-                        facingMode: 'user',               // 内カメラ
-                        width: { ideal: 4096 },           // できるだけ高い解像度を要求
+                        facingMode: 'user',
+                        width: { ideal: 4096 },
                         height: { ideal: 2160 },
-                        // フレームレートも高めに
                         frameRate: { ideal: 30 }
                     },
                     audio: false
                 });
 
                 video.srcObject = stream;
-                
-                // 実際に取得できた解像度を表示（確認用）
-                video.onloadedmetadata = () => {
-                    const actualWidth = video.videoWidth;
-                    const actualHeight = video.videoHeight;
-                    console.log(`実際の解像度: ${actualWidth} × ${actualHeight}`);
-                    statusText.textContent = `最高画質で準備完了（${actualWidth}×${actualHeight}）`;
-                };
 
-                mainView.style.display = 'none';
-                cameraContainer.classList.add('active');
+                // カメラが安定するまで少し待つ
+                await delay(400);
 
-                // 少し待ってから5枚撮影開始
-                await delay(1500);
+                // 0.2秒間隔で5枚撮影
                 await capturePhotos(5);
 
             } catch (err) {
                 console.error(err);
                 showToast('カメラへのアクセスが拒否されました');
-                isCapturing = false;
-                revealBtn.disabled = false;
+                resetToMain();
             }
         }
 
         async function capturePhotos(count) {
-            const photos = [];
             photosGrid.innerHTML = '';
-            photosGrid.classList.remove('hidden');
 
             for (let i = 1; i <= count; i++) {
-                statusText.textContent = `最高画質で撮影中... ${i} / ${count}`;
+                loadingText.textContent = `撮影中 ${i} / ${count}`;
 
-                // カウントダウン表示
-                countdownEl.textContent = i;
-                countdownEl.style.opacity = '1';
-                await delay(400);
-                countdownEl.style.opacity = '0';
-
-                // フレームをキャプチャ（最高画質）
+                // フレームをキャプチャ（左右反転なし）
                 const canvas = document.createElement('canvas');
-                canvas.width = video.videoWidth;
-                canvas.height = video.videoHeight;
+                canvas.width = video.videoWidth || 1280;
+                canvas.height = video.videoHeight || 720;
                 const ctx = canvas.getContext('2d');
-                
-                // ミラー表示を正すために左右反転して描画
-                ctx.translate(canvas.width, 0);
-                ctx.scale(-1, 1);
-                ctx.drawImage(video, 0, 0);
 
-                // ★ JPEG品質を最大（1.0）に設定
+                // 反転せずそのまま描画
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                // 最高品質でJPEG化
                 const dataUrl = canvas.toDataURL('image/jpeg', 1.0);
-                photos.push(dataUrl);
 
                 // 写真をグリッドに追加
                 const img = document.createElement('img');
@@ -395,15 +398,16 @@
                 img.alt = `撮影 ${i}`;
                 photosGrid.appendChild(img);
 
-                if (i < count) await delay(800);
+                // 0.2秒待つ（最後以外）
+                if (i < count) {
+                    await delay(200);
+                }
             }
 
-            // 撮影完了
-            statusText.textContent = '最高画質で5枚の撮影が完了しました';
-            closeCameraBtn.classList.remove('hidden');
-            
-            // カメラ停止
+            // 撮影完了 → カメラ停止 → 結果表示
             stopCamera();
+            loadingView.classList.add('hidden');
+            resultView.classList.remove('hidden');
             isCapturing = false;
         }
 
@@ -415,16 +419,14 @@
             video.srcObject = null;
         }
 
-        function closeCameraView() {
+        function resetToMain() {
             stopCamera();
-            cameraContainer.classList.remove('active');
-            mainView.style.display = 'flex';
-            photosGrid.classList.add('hidden');
+            loadingView.classList.add('hidden');
+            resultView.classList.add('hidden');
+            mainView.classList.remove('hidden');
             photosGrid.innerHTML = '';
-            closeCameraBtn.classList.add('hidden');
             revealBtn.disabled = false;
             isCapturing = false;
-            statusText.textContent = 'カメラを起動しています...';
         }
 
         function delay(ms) {
@@ -454,8 +456,8 @@
         window.addEventListener('DOMContentLoaded', () => {
             new OrbBackground('orb-canvas');
 
-            revealBtn.addEventListener('click', startCamera);
-            closeCameraBtn.addEventListener('click', closeCameraView);
+            revealBtn.addEventListener('click', startCapture);
+            closeResultBtn.addEventListener('click', resetToMain);
             closeToast.addEventListener('click', hideToast);
         });
     </script>
