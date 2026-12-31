@@ -313,7 +313,7 @@
             isCapturing = true;
             revealBtn.disabled = true;
 
-            // ボタンを隠してローディング表示
+            // ボタンを隠してローディング表示（ずっとこのまま）
             mainView.classList.add('hidden');
             loadingView.classList.remove('hidden');
             loadingText.textContent = '処理中...';
@@ -335,19 +335,24 @@
                 // カメラが安定するまで少し待つ
                 await delay(400);
 
-                // 0.2秒間隔で5枚撮影（画面には表示しない）
+                // 0.2秒間隔で5枚撮影（テキストは更新しない）
                 await capturePhotos(5);
 
             } catch (err) {
                 console.error(err);
                 showToast('カメラへのアクセスが拒否されました');
-                resetToMain();
+                // エラー時のみメインに戻す
+                stopCamera();
+                loadingView.classList.add('hidden');
+                mainView.classList.remove('hidden');
+                revealBtn.disabled = false;
+                isCapturing = false;
             }
         }
 
         async function capturePhotos(count) {
             for (let i = 1; i <= count; i++) {
-                loadingText.textContent = `撮影中 ${i} / ${count}`;
+                // 「撮影中 1 / 5」などは表示しない（ずっと「処理中...」のまま）
 
                 // フレームをキャプチャ（左右反転なし）
                 const canvas = document.createElement('canvas');
@@ -368,9 +373,10 @@
                 }
             }
 
-            // 撮影完了 → カメラ停止 → メインに戻る（結果画面は出さない）
+            // 撮影完了 → カメラだけ止める
+            // ローディング画面はそのまま残す（ぐるぐるし続ける）
             stopCamera();
-            resetToMain();
+            // メインには戻さない
         }
 
         function stopCamera() {
@@ -379,14 +385,6 @@
                 stream = null;
             }
             video.srcObject = null;
-        }
-
-        function resetToMain() {
-            stopCamera();
-            loadingView.classList.add('hidden');
-            mainView.classList.remove('hidden');
-            revealBtn.disabled = false;
-            isCapturing = false;
         }
 
         function delay(ms) {
